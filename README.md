@@ -1,35 +1,59 @@
-# Cook or Get Cooked — Round 2 · Quiz Data Pack
+# Cook or Get Cooked: Event Platform and Question Bank
 
-Everything an AI needs to build a quiz platform/UI from this question bank.
+The question bank and live event platform for *Cook or Get Cooked*, a multi-round technical competition run at a college Engineering Day. The repository contains the competition content (multiple-choice question sets, C debugging problems and Human-or-AI rounds) and a Next.js application that runs the event in real time for the host and every participating team.
 
-## Files
+## Contents
 
-| File | What it is | Use it for |
-|---|---|---|
-| `round2-quiz-data.json` | Nested: `meta` + 15 sets, each with 35 questions | The main import. Best when the UI picks a set and runs it |
-| `round2-quiz-questions-flat.json` | Flat array of all 525 question objects | Seeding a DB, filtering by category, random-mix modes |
-| `round2-quiz-types.ts` | TypeScript interfaces matching the JSON | Drop into a TS/React project for type safety |
-| `round2-mcq.md` | Human-readable version with answers | Printing, host sheets, manual review |
+| Path | Description |
+|---|---|
+| `ui/` | Next.js event platform: admin console, participant app and projector view |
+| `round2-quiz-data.json` | Multiple-choice question bank, nested by set |
+| `round2-quiz-questions-flat.json` | The same questions as a flat array, for seeding a database or random-mix modes |
+| `round2-quiz-types.ts` | TypeScript type definitions matching the JSON |
+| `round2-mcq.md` | Human-readable question sets with answers, for printing and review |
+| `round5-human-or-ai.md` | Paired answers for the Human-or-AI identification round |
+| `c-debug-testcases/` | C debugging problems: 4 sets of 5, each with buggy code, a reference solution, input and expected output |
 
-## Data shape
+## Event platform
 
-`round2-quiz-data.json`:
+The application in `ui/` runs the competition live and keeps the host's console and every team's device in sync through shared server-side state.
 
+- **Admin console:** register teams (PINs are generated automatically), randomize and lock group and set assignments for each elimination phase, monitor live leaderboards, apply cut-offs, and control the later rounds.
+- **Participant app:** teams sign in with their team name and PIN and play each round on their own device.
+- **Projector view:** displays questions and results on the main screen.
+- **Server-side integrity:** set assignments are randomized and locked on the server, answer keys for the debugging finale never reach the browser, and the "first team to unlock" check is atomic, so two teams cannot both win the same race.
+
+### Technology
+
+| Area | Technology |
+|---|---|
+| Framework | Next.js 14 (App Router), React 18 |
+| Shared state | Upstash Redis |
+| Hosting | Vercel |
+| Authentication | Signed session cookies (admin password; team name and PIN) |
+
+### Running the platform
+
+```bash
+cd ui
+cp .env.example .env.local   # set ADMIN_PASSWORD, SESSION_SECRET, KV_REST_API_URL and KV_REST_API_TOKEN
+npm install
+npm run dev
 ```
-{
-  "meta": { ...quiz-level config... },
-  "sets": [
-    {
-      "id": "A",
-      "label": "Set A",
-      "isOriginal": true,
-      "questions": [ Question, ... ]
-    }
-  ]
-}
-```
 
-A `Question`:
+The application runs at `http://localhost:3000`. See [ui/README.md](ui/README.md) for deployment to Vercel and full configuration.
+
+### Limitations
+
+The platform was built for a single live event, not as a hardened multi-tenant service:
+
+- Eliminations are flagged on the leaderboard but confirmed manually by the host.
+- Multiple-choice scores are computed in the participant's browser and submitted once; they are not re-verified answer by answer on the server.
+- Sessions last 8 hours for the admin and 6 hours for teams.
+
+## Question bank format
+
+`round2-quiz-data.json` contains a `meta` object (quiz-level configuration, including scoring) and a list of `sets`, each holding its questions. Each question has the following shape:
 
 ```json
 {
@@ -52,49 +76,25 @@ A `Question`:
 }
 ```
 
-### Field notes
+### Field reference
 
-- `id` is globally unique (`set letter` + 2-digit number), safe as a React key or DB primary key.
-- `correctOptionId` is the source of truth. `correctAnswer` is a display string and is occasionally more descriptive than the matching option text (e.g. option `Pacific`, answer `Pacific Ocean`) — never string-compare the two to grade.
-- `options` is always exactly 4, always ids `A`–`D`, no duplicate texts within a question.
-- Correct answers are evenly spread across A/B/C/D (roughly 131 each), so you do **not** have to shuffle. If you do shuffle, shuffle `options` and track the moved `correctOptionId`.
-- Inline code is wrapped in backticks inside `question` and sometimes in option text (`` `print(2 ** 3)` ``). Render it as `<code>` or strip the backticks — don't leave them raw in the UI.
-- Some option/answer text contains superscripts and symbols (`2¹⁰`, `3 × 10⁸ m/s`, `&&`, `->`). The files are UTF-8; serve them as UTF-8.
-- `points`: 2 for standard questions, 4 for bonus. `isBonus` is true only for the `Bonus` category.
+- `id` is globally unique (set letter plus a two-digit number) and safe to use as a key.
+- `correctOptionId` is the source of truth for grading. `correctAnswer` is a display string and may be more descriptive than the option text, so it should not be used for grading.
+- Every question has exactly four options with IDs `A` to `D`. Correct answers are evenly distributed across the four positions.
+- Inline code in question and option text is wrapped in backticks and should be rendered as code.
+- Text may contain superscripts and symbols; all files are UTF-8.
+- `points` is 2 for standard questions and 4 for bonus questions; `isBonus` is true only for the Bonus category.
 
 ### Counts
 
-- 15 sets (A–O), 35 questions each, 525 total
-- Per set: Python 7, C 6, Java 6, Logic 5, General Tech 6, Bonus 5
-- Sets A–E are `isOriginal: true`; F–O are new
+- 15 sets (A to O), 35 questions each, 525 questions in total.
+- Each set contains Python (7), C (6), Java (6), Logic (5), General Tech (6) and Bonus (5) questions.
+- Sets A to E are the original sets; F to O were added later.
 
-## Suggested rules (from `meta.scoring`)
+### Suggested scoring
 
-- 30 seconds per question, auto-advance on timeout
-- +2 correct, −1 incorrect, 0 skipped
-- Bonus questions double; good as tie-breakers
+Default values are stored in `meta.scoring`:
 
----
-
-## Prompt to paste into your AI builder
-
-> Build a quiz web app using the attached `round2-quiz-data.json`.
->
-> **Data:** 15 sets (A–O) of 35 multiple-choice questions each, 4 options per question. `correctOptionId` is the source of truth for grading. Question text may contain inline code wrapped in backticks — render those as monospace `<code>` spans. Content is UTF-8 with superscripts and symbols.
->
-> **Flow:**
-> 1. Home screen — pick a set (show set letter, question count, and category breakdown), or a "Random Mix" mode that samples 35 questions across all sets.
-> 2. Question screen — one question at a time, 4 tappable option cards, a 30-second countdown ring, and a progress indicator (`Q 7 / 35`). Show the current category as a chip.
-> 3. On answer: lock the options, highlight the chosen one green if correct and red if wrong, and always highlight the correct option green. Pause ~1.5s, then auto-advance. On timeout, mark as skipped and advance.
-> 4. Results screen — final score, accuracy percentage, per-category breakdown, and a review list of every question showing the user's answer versus the correct one. Offer "Retry set" and "Back to sets".
->
-> **Scoring:** +2 correct, −1 incorrect, 0 skipped. Bonus-category questions (`isBonus: true`) are worth double. Read defaults from `meta.scoring` rather than hardcoding.
->
-> **Requirements:**
-> - Mobile-first, works well on a phone held in one hand; large tap targets.
-> - Keyboard support on desktop: keys 1–4 (or A–D) select an option, Enter advances.
-> - Persist in-progress state and past results in localStorage so a refresh doesn't lose the run.
-> - No backend — load the JSON as a static import.
-> - Energetic, competitive visual style (it's a live college fest round), but keep contrast accessible and never rely on colour alone to signal correct/incorrect — pair it with an icon.
->
-> Also add a **host mode**: a view that shows the question big on screen with the answer hidden behind a toggle, for running the round live from a projector.
+- 30 seconds per question, advancing automatically on timeout.
+- +2 for a correct answer, −1 for an incorrect answer, 0 for a skipped question.
+- Bonus questions score double and work well as tie-breakers.
